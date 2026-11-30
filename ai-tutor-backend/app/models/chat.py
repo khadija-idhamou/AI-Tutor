@@ -18,11 +18,15 @@ class ChatSession(Base):
 
 class Message(Base):
     __tablename__ = "messages"
-    
+
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     chat_session_id = Column(BigInteger, nullable=False, index=True)
     sender = Column(Enum(SenderEnum), nullable=False)
     content = Column(Text, nullable=False)
+
+    # Enregistrer les sources RAG associées à la réponse de l'IA
+    sources = Column(JSON, nullable=True, default=list)
+
     created_at = Column(DateTime, server_default=func.now())
 
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+
 from app.models.chat import (
     UploadedFile,
     ChatSession,
@@ -12,10 +13,12 @@ from app.models.chat import (
     Message,
     SenderEnum
 )
+
 from app.models.user import User
 from app.api.auth.routes import get_current_user
 
 from app.schemas.summary import SummaryRequest
+
 from app.services.file_service import file_service
 from app.services.context_engine import context_engine
 from app.services.groq_service import groq_service
@@ -25,8 +28,8 @@ router = APIRouter(prefix="/files", tags=["files"])
 
 
 # ==========================================
-# 1. EXISTING UPLOAD ENDPOINT
-# Kept with the original functionality
+# 1. UPLOAD ENDPOINT
+# Supports PDF, TXT and MD files
 # ==========================================
 
 @router.post("/upload/{session_id}")
@@ -35,19 +38,53 @@ async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
-    """Upload and process file"""
+    """Upload and process a document."""
 
-    # 1. Validate file type
+    # 1. Validate filename
+    if not file.filename or "." not in file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename"
+        )
+
+    # 2. Validate file type
     allowed_types = ["pdf", "txt", "md"]
-    file_ext = file.filename.split(".")[-1].lower()
+
+    file_ext = file.filename.rsplit(".", 1)[-1].lower()
 
     if file_ext not in allowed_types:
-        raise HTTPException(400, "File type not supported")
+        raise HTTPException(
+            status_code=400,
+            detail="File type not supported"
+        )
 
-    # 2. Save file
-    file_path, file_size = file_service.save_file(file, session_id)
+    # 3. Verify that the chat session exists
+    chat_session = db.query(ChatSession).filter(
+        ChatSession.id == session_id
+    ).first()
 
-    # 3. Save to database
+    if not chat_session:
+        raise HTTPException(
+            status_code=404,
+            detail="Chat session not found"
+        )
+
+    # 4. Save uploaded file
+    try:
+        file_path, file_size = file_service.save_file(
+            file,
+            session_id
+        )
+
+    except Exception as e:
+        print(f"File saving error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save uploaded file"
+        )
+
+    # 5. Save file information in database
     uploaded_file = UploadedFile(
         chat_session_id=session_id,
         filename=file.filename,
@@ -56,36 +93,83 @@ async def upload_file(
         file_size=file_size
     )
 
-    db.add(uploaded_file)
-    db.commit()
-    db.refresh(uploaded_file)
+    try:
+        db.add(uploaded_file)
+        db.commit()
+        db.refresh(uploaded_file)
 
-    # 4. Extract text
-    text = file_service.extract_text(file_path, file_ext)
+    except Exception as e:
+        db.rollback()
+        print(f"Database upload error: {e}")
 
-    # 5. Ingest into context engine
-    if text:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save file information"
+        )
+
+    # 6. Extract document page by page
+    try:
+        pages = file_service.extract_pages(
+            file_path,
+            file_ext
+        )
+
+    except Exception as e:
+        print(f"Document extraction error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not extract document content"
+        )
+
+    # 7. Check extracted content
+    has_text = any(
+        page.get("text", "").strip()
+        for page in pages
+    )
+
+    if not has_text:
+        return {
+            "id": uploaded_file.id,
+            "filename": uploaded_file.filename,
+            "file_type": uploaded_file.file_type,
+            "file_size": uploaded_file.file_size,
+            "text_extracted": False,
+            "message": "File uploaded, but no readable text was extracted.",
+            "uploaded_at": str(uploaded_file.uploaded_at)
+        }
+
+    # 8. Ingest extracted pages into the RAG context engine
+    try:
         context_engine.ingest_file(
             db=db,
             session_id=session_id,
             file_id=uploaded_file.id,
-            text=text
+            pages=pages
         )
 
+    except Exception as e:
+        print(f"File indexing error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="File uploaded, but document indexing failed"
+        )
+
+    # 9. Return upload information
     return {
         "id": uploaded_file.id,
         "filename": uploaded_file.filename,
         "file_type": uploaded_file.file_type,
         "file_size": uploaded_file.file_size,
-        "text_extracted": len(text) > 0,
+        "text_extracted": True,
         "uploaded_at": str(uploaded_file.uploaded_at)
     }
 
 
 # ==========================================
-# 2. NEW CUSTOMIZABLE SUMMARY ENDPOINT
+# 2. CUSTOMIZABLE SUMMARY ENDPOINT
 # ==========================================
-
 
 @router.post("/{file_id}/summarize")
 def generate_summary(
@@ -129,8 +213,10 @@ def generate_summary(
             uploaded_file.storage_path,
             uploaded_file.file_type
         )
+
     except Exception as e:
         print(f"Document extraction error: {e}")
+
         raise HTTPException(
             status_code=500,
             detail="Could not extract document text"
@@ -221,14 +307,19 @@ Rules:
             temperature=0.3
         )
 
-        # Check Groq response
-        if not isinstance(summary_content, str) or not summary_content.strip():
-            raise ValueError("Groq returned an empty summary.")
+        if (
+            not isinstance(summary_content, str)
+            or not summary_content.strip()
+        ):
+            raise ValueError(
+                "Groq returned an empty summary."
+            )
 
         summary_content = summary_content.strip()
 
     except Exception as e:
         print(f"Summary generation error: {e}")
+
         raise HTTPException(
             status_code=502,
             detail=f"AI summary generation failed: {str(e)}"

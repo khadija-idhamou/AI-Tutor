@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server"
 
 export async function POST(request: Request) {
@@ -5,33 +6,62 @@ export async function POST(request: Request) {
     const authHeader = request.headers.get("authorization")
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      )
     }
 
     const token = authHeader.split(" ")[1]
-    const { title } = await request.json()
+    const body = await request.json()
+    const title = body.title
 
-    if (!title || typeof title !== "string" || !title.trim()) {
-      return NextResponse.json({ error: "Title is required" }, { status: 400 })
+    if (
+      !title ||
+      typeof title !== "string" ||
+      !title.trim()
+    ) {
+      return NextResponse.json(
+        { error: "Title is required" },
+        { status: 400 }
+      )
+    }
+
+    const backendUrl = process.env.BACKEND_API_URL
+
+    if (!backendUrl) {
+      console.error("BACKEND_API_URL is not configured")
+
+      return NextResponse.json(
+        { error: "Backend URL is not configured" },
+        { status: 500 }
+      )
     }
 
     const backendResponse = await fetch(
-      `${process.env.BACKEND_API_URL}/api/v1/chats/`,
+      `${backendUrl}/api/v1/chats/`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({
+          title: title.trim(),
+        }),
       }
     )
 
     if (!backendResponse.ok) {
       const errorText = await backendResponse.text()
-      console.error("Backend error:", errorText)
+
+      console.error("CREATE CHAT BACKEND ERROR:", errorText)
+
       return NextResponse.json(
-        { error: "Failed to create chat session" },
+        {
+          error: "Failed to create chat session",
+          details: errorText,
+        },
         { status: backendResponse.status }
       )
     }
@@ -45,6 +75,14 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     console.error("Error creating chat:", error)
-    return NextResponse.json({ error: "Failed to create chat" }, { status: 500 })
+
+    return NextResponse.json(
+      {
+        error: "Failed to create chat",
+        details:
+          error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 }
+    )
   }
 }

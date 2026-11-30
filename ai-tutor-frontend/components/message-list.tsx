@@ -1,7 +1,8 @@
+
 "use client"
 
 import { useEffect, useRef } from "react"
-import { ChatMessage } from "./chat-message"
+import { ChatMessage, type Source } from "./chat-message"
 import { BookOpen } from "lucide-react"
 
 interface Message {
@@ -9,6 +10,7 @@ interface Message {
   role: "user" | "assistant"
   content: string
   timestamp: string
+  sources?: Source[]
 }
 
 interface MessageListProps {
@@ -19,7 +21,9 @@ export function MessageList({ messages }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+    })
   }, [messages])
 
   if (messages.length === 0) {
@@ -31,8 +35,14 @@ export function MessageList({ messages }: MessageListProps) {
               <BookOpen className="h-8 w-8 text-primary" />
             </div>
           </div>
-          <h3 className="mb-2 text-base font-semibold text-foreground md:text-lg">Start Your Learning Journey</h3>
-          <p className="text-sm text-muted-foreground">Ask me anything! I'm here to help you learn.</p>
+
+          <h3 className="mb-2 text-base font-semibold text-foreground md:text-lg">
+            Start Your Learning Journey
+          </h3>
+
+          <p className="text-sm text-muted-foreground">
+            Ask me anything! I'm here to help you learn.
+          </p>
         </div>
       </div>
     )
@@ -41,8 +51,15 @@ export function MessageList({ messages }: MessageListProps) {
   return (
     <div className="flex flex-col gap-4 md:gap-6">
       {messages.map((message) => (
-        <ChatMessage key={message.id} role={message.role} content={message.content} timestamp={message.timestamp} />
+        <ChatMessage
+          key={message.id}
+          role={message.role}
+          content={message.content}
+          timestamp={message.timestamp}
+          sources={message.sources ?? []}
+        />
       ))}
+
       <div ref={messagesEndRef} />
     </div>
   )

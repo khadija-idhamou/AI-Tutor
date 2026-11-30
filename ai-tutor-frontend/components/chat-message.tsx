@@ -2,20 +2,29 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import { Loader2 } from "lucide-react"
+import { Loader2, FileText } from "lucide-react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
+
+export interface Source {
+  source_id: string
+  file_id: number
+  filename: string
+  page_number: number | null
+}
 
 interface ChatMessageProps {
   role: "user" | "assistant"
   content: string
   timestamp: string
+  sources?: Source[]
 }
 
 export function ChatMessage({
   role,
   content,
   timestamp,
+  sources = [],
 }: ChatMessageProps) {
   const isUser = role === "user"
   const isLoading = content === "..."
@@ -32,23 +41,43 @@ export function ChatMessage({
     })
   }
 
-  // Convert HTML line breaks from generated summaries to Markdown newlines.
-  const formattedContent = content.replace(
-    /<br\s*\/?>/gi,
-    "\n"
-  )
+  // Replace [S1], [S2] and 【S1】 with temporary Markdown links.
+  const formattedContent = content
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(
+      /\[(S\d+)\]|【(S\d+)】/g,
+      (match, firstId, secondId) => {
+        const sourceId = firstId || secondId
+
+        const source = sources.find(
+          (item) => item.source_id === sourceId
+        )
+
+        // Keep the original citation if its source is unavailable.
+        if (!source) return match
+
+        const label =
+          source.page_number !== null
+            ? `Page ${source.page_number}`
+            : source.filename
+
+        return `[${label}](https://citation.local/${sourceId})`
+      }
+    )
 
   return (
     <div
       className={cn(
-        "flex w-full gap-3",
+        "flex w-full min-w-0",
         isUser ? "justify-end" : "justify-start"
       )}
     >
       <div
         className={cn(
-          "flex max-w-[95%] min-w-0 flex-col gap-2 md:max-w-[90%]",
-          isUser && "items-end"
+          "flex min-w-0 flex-col gap-2",
+          isUser
+            ? "w-fit max-w-[85%] items-end"
+            : "w-full max-w-full items-start"
         )}
       >
         <div
@@ -107,9 +136,7 @@ export function ChatMessage({
                   ),
 
                   em: ({ children }) => (
-                    <em className="italic">
-                      {children}
-                    </em>
+                    <em className="italic">{children}</em>
                   ),
 
                   ul: ({ children }) => (
@@ -125,9 +152,7 @@ export function ChatMessage({
                   ),
 
                   li: ({ children }) => (
-                    <li className="pl-1 leading-7">
-                      {children}
-                    </li>
+                    <li className="pl-1 leading-7">{children}</li>
                   ),
 
                   blockquote: ({ children }) => (
@@ -136,9 +161,7 @@ export function ChatMessage({
                     </blockquote>
                   ),
 
-                  hr: () => (
-                    <hr className="my-5 border-border" />
-                  ),
+                  hr: () => <hr className="my-5 border-border" />,
 
                   table: ({ children }) => (
                     <div className="my-5 w-full overflow-x-auto rounded-lg border border-border">
@@ -149,9 +172,7 @@ export function ChatMessage({
                   ),
 
                   thead: ({ children }) => (
-                    <thead className="bg-background">
-                      {children}
-                    </thead>
+                    <thead className="bg-background">{children}</thead>
                   ),
 
                   th: ({ children }) => (
@@ -188,6 +209,42 @@ export function ChatMessage({
                       {children}
                     </pre>
                   ),
+
+                  // Display internal citation links as page badges.
+                  a: ({ href, children }) => {
+                    if (href?.startsWith("https://citation.local/")) {
+                      const sourceId = href.split("/").pop()
+
+                      const source = sources.find(
+                        (item) => item.source_id === sourceId
+                      )
+
+                      if (!source) {
+                        return <>{children}</>
+                      }
+
+                      return (
+                        <span
+                          title={source.filename}
+                          className="mx-1 inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary align-middle"
+                        >
+                          <FileText className="h-3 w-3" />
+                          {children}
+                        </span>
+                      )
+                    }
+
+                    return (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary underline"
+                      >
+                        {children}
+                      </a>
+                    )
+                  },
                 }}
               >
                 {formattedContent}

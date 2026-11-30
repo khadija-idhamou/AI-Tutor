@@ -135,6 +135,29 @@ export async function deleteAccount(token: string) {
   return await res.json();
 }
 
+export async function getSavedMindmap(
+  sessionId: number,
+  token: string
+) {
+  const res = await fetch(
+    `${BASE_URL}/v1/mindmap/${sessionId}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      cache: "no-store",
+    }
+  )
+
+  if (!res.ok) {
+    const data = await res.json()
+    throw new Error(data.detail || "Failed to load saved mind map")
+  }
+
+  return await res.json()
+}
+
 export async function generateMindmap(topic: string, token: string) {
   const res = await fetch("/api/v1/mindmap", {
     method: "POST",

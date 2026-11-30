@@ -1,22 +1,25 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import engine, Base
 
-from app.api.v1 import chats, files , sessions
+from app.api.v1 import chats, files, sessions, mindmap, quizzes
 from app.api.auth.routes import router as auth_router
+from app.models import quiz
 
-# Create tables
+# Create database tables
 Base.metadata.create_all(bind=engine)
 
+# Initialize FastAPI
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
     debug=settings.DEBUG
 )
 
-# CORS
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -25,18 +28,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --------------------
-# ROUTERS
-# --------------------
-app.include_router(auth_router, prefix="/api")      # ✅ /api/auth/*
-app.include_router(chats.router, prefix="/api/v1")  # /api/v1/...
-app.include_router(files.router, prefix="/api/v1")  # /api/v1/...
-app.include_router(sessions.router, prefix="/api/v1")  # /api/v1/...
+# Register routers
+app.include_router(auth_router, prefix="/api")
+app.include_router(chats.router, prefix="/api/v1")
+app.include_router(files.router, prefix="/api/v1")
+app.include_router(sessions.router, prefix="/api/v1")
+app.include_router(mindmap.router, prefix="/api/v1")
+app.include_router(quizzes.router, prefix="/api/v1")
 
 
 @app.get("/")
 def root():
     return {"status": "running"}
+
 
 @app.get("/health")
 def health():
